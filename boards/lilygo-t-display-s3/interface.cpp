@@ -5,6 +5,7 @@
 #include "hal/device.h"
 #include "hal/inputs/buttons.h"
 #include "hal/inputs/touch.h"
+#include <driver/rtc_io.h>
 #include <globals.h>
 #include <interface.h>
 
@@ -199,18 +200,30 @@ void InputHandler(void) {
 }
 
 void powerOff() {
-#ifdef T_DISPLAY_S3
+    // KEY button (GPIO14) turns the board back on
+    const gpio_num_t WAKE_BTN = GPIO_NUM_14;
+
     tft.fillScreen(bruceConfig.bgColor);
-    digitalWrite(PIN_POWER_ON, LOW);
+
+    // Wait until KEY is released, otherwise the board would wake up right away
+    pinMode(WAKE_BTN, INPUT_PULLUP);
+    while (digitalRead(WAKE_BTN) == BTN_ACT) delay(10);
+    delay(200);
+
+    tft.writecommand(0x10); // put the LCD controller to sleep
+    delay(120);
+    pinMode(TFT_BL, OUTPUT); // take the backlight pin back from PWM
     digitalWrite(TFT_BL, LOW);
-    tft.writecommand(0x10);
-    esp_sleep_enable_ext0_wakeup((gpio_num_t)SEL_BTN, BTN_ACT);
+    digitalWrite(PIN_POWER_ON, LOW); // cut power to the screen
+
+    // Keep KEY pulled up while asleep so it can't trigger by itself
+    rtc_gpio_pulldown_dis(WAKE_BTN);
+    rtc_gpio_pullup_en(WAKE_BTN);
+    esp_sleep_enable_ext0_wakeup(WAKE_BTN, BTN_ACT);
     esp_deep_sleep_start();
-#endif
 }
 
 void checkReboot() {
-#ifdef T_DISPLAY_S3
     int countDown = 0;
     /* Long press power off */
     if (digitalRead(UP_BTN) == BTN_ACT && digitalRead(DW_BTN) == BTN_ACT) {
@@ -244,5 +257,4 @@ void checkReboot() {
             drawStatusBar();
         }
     }
-#endif
 }
